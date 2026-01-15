@@ -6,98 +6,6 @@ using Printf
 # MAZE MDP IMPLEMENTATION
 # ====================================================================
 
-abstract type MarkovDecisionProcess end
-to_std_tuple(dmdp::MarkovDecisionProcess) = error("Not implemented for type $(typeof(dmdp))")
- 
-abstract type DeterministicMarkovDecisionProcess <: MarkovDecisionProcess end
-
-
-function bellman_update(dmdp::DeterministicMarkovDecisionProcess, v)
-    S, A, f, h, γ = to_std_tuple(dmdp)
-    v_new = similar(v)
-    for s in S
-        v_new[s] = maximum([h(s, a) + γ * v[f(s, a)] for a in A])
-    end
-    return v_new
-end
-
-function bellman_update!(dmdp::DeterministicMarkovDecisionProcess, v)
-    S, A, f, h, γ = to_std_tuple(dmdp)
-    δ = 0.0
-    for s in S
-        v_new = maximum([h(s, a) + γ * v[f(s, a)] for a in A])
-        δ = max(δ, abs(v_new - v[s]))
-        v[s] = v_new
-    end
-    return δ
-end
-
-function initial_value_function(dmdp::DeterministicMarkovDecisionProcess)
-    S, _, _, _, _ = to_std_tuple(dmdp) 
-    return Dict(s => 0.0 for s in S)
-end
-
-function value_iteration(dmdp::DeterministicMarkovDecisionProcess; tol=1e-6, max_iter=1000)
-    v = initial_value_function(dmdp)
-    for _ in 1:max_iter
-        δ = bellman_update!(dmdp, v)
-        if δ < tol
-            break
-        end
-    end
-    return v
-end
-
-function extract_policy(dmdp::DeterministicMarkovDecisionProcess, v)
-    S, A, f, h, γ = to_std_tuple(dmdp)
-    policy = Dict{eltype(S), eltype(A)}()
-    for s in S
-        q = Dict(a => h(s, a) + γ * v[f(s, a)] for a in A)
-        best_a = argmax(q)
-        policy[s] = best_a
-    end
-    return policy
-end
-
-function policy_evaluation(dmdp::DeterministicMarkovDecisionProcess, policy; tol=1e-6, max_iter=1000)
-    S, _, f, h, γ = to_std_tuple(dmdp)
-    v = initial_value_function(dmdp)
-    for _ in 1:max_iter
-        δ = 0.0
-        for s in S
-            a = policy[s]
-            v_new = h(s, a) + γ * v[f(s, a)]
-            δ = max(δ, abs(v_new - v[s]))
-            v[s] = v_new
-        end
-        if δ < tol
-            break
-        end
-    end
-    return v
-end
-
-function policy_iteration(dmdp::DeterministicMarkovDecisionProcess; tol=1e-6, max_iter=100)
-    S, A, f, h, γ = to_std_tuple(dmdp)    
-    policy = Dict(s => first(A) for s in S)
-    for _ in 1:max_iter
-        v = policy_evaluation(dmdp, policy; tol=tol)
-        policy_stable = true
-        for s in S
-            old_a = policy[s]
-            q = Dict(a => h(s, a) + γ * v[f(s, a)] for a in A)
-            best_a = argmax(q)
-            policy[s] = best_a
-            if old_a != best_a
-                policy_stable = false
-            end
-        end
-        if policy_stable
-            break
-        end
-    end
-    return policy
-end
 
 # ====================================================================
 # MAZE MDP IMPLEMENTATION
@@ -151,15 +59,15 @@ end
 # Check if a position is valid (within bounds and not a wall)
 function is_valid_position(maze::MazeMDP, pos::Tuple{Int,Int})
     row, col = pos
-    return (1 ≤ row ≤ size(maze.grid, 1) && 
-            1 ≤ col ≤ size(maze.grid, 2) && 
+    return (1 ≤ row ≤ size(maze.grid, 1) &&
+            1 ≤ col ≤ size(maze.grid, 2) &&
             !(maze.grid[row, col] isa WallField))
 end
 
 # Transition function: returns next state given current state and action
 function transition_function(maze::MazeMDP, state::Tuple{Int,Int}, action::Symbol)
     row, col = state
-    
+
     # Calculate next position based on action
     next_pos = if action == :up
         (row - 1, col)
@@ -172,7 +80,7 @@ function transition_function(maze::MazeMDP, state::Tuple{Int,Int}, action::Symbo
     else
         error("Invalid action: $action")
     end
-    
+
     # If next position is valid, move there; otherwise stay in place
     return is_valid_position(maze, next_pos) ? next_pos : state
 end
@@ -182,15 +90,15 @@ function reward_function(maze::MazeMDP, state::Tuple{Int,Int}, action::Symbol)
     next_state = transition_function(maze, state, action)
     row, col = next_state
     field = maze.grid[row, col]
-    
+
     return get_reward(field)
 end
 
 to_std_tuple(maze::MazeMDP) = (
-    get_states(maze), 
-    MAZE_ACTIONS, 
-    (s, a) -> transition_function(maze, s, a), 
-    (s, a) -> reward_function(maze, s, a), 
+    get_states(maze),
+    MAZE_ACTIONS,
+    (s, a) -> transition_function(maze, s, a),
+    (s, a) -> reward_function(maze, s, a),
     maze.γ
 )
 
@@ -201,19 +109,19 @@ to_std_tuple(maze::MazeMDP) = (
 # Create a simple 4x4 maze
 function create_simple_maze()
     grid = Matrix{MazeField}(undef, 4, 4)
-    
+
     # Fill with normal fields
     for i in 1:4, j in 1:4
         grid[i, j] = NormalField()
     end
-    
+
     # Add walls
     grid[2, 2] = WallField()
     grid[3, 2] = WallField()
-    
+
     # Add goal
     grid[4, 4] = GoalField()
-    
+
     return MazeMDP(grid, 0.9)
 end
 
@@ -270,17 +178,17 @@ end
 # Example function to solve the maze
 function solve_maze_example()
     println("=== Maze MDP Dynamic Programming Example ===")
-    
+
     # Create the maze
     maze = create_simple_maze()
     print_maze(maze)
-    
+
     println("\nSolving using Value Iteration...")
-    
+
     # Solve using value iteration
     optimal_values = value_iteration(maze; tol=1e-6)
     optimal_policy = extract_policy(maze, optimal_values)
-    
+
     # Display results
     println("\nOptimal Values:")
     for i in 1:size(maze.grid, 1)
@@ -294,15 +202,15 @@ function solve_maze_example()
         end
         println()
     end
-    
+
     print_policy(maze, optimal_policy)
-    
+
     println("\n=== Comparison with Policy Iteration ===")
     policy_iter_result = policy_iteration(maze; tol=1e-6)
-    
+
     println("\nPolicy Iteration Result:")
     print_policy(maze, policy_iter_result)
-    
+
     return maze, optimal_values, optimal_policy
 end
 
@@ -324,8 +232,8 @@ mutable struct InteractiveMaze
     γ::Float64
     height::Int
     width::Int
-    current_values::Dict{Tuple{Int,Int}, Float64}
-    current_policy::Dict{Tuple{Int,Int}, Symbol}
+    current_values::Dict{Tuple{Int,Int},Float64}
+    current_policy::Dict{Tuple{Int,Int},Symbol}
     solved::Bool
 end
 
@@ -335,11 +243,11 @@ function InteractiveMaze(height::Int, width::Int; γ=0.9)
     for i in 1:height, j in 1:width
         grid[i, j] = NormalField()
     end
-    
-    return InteractiveMaze(grid, γ, height, width, 
-                          Dict{Tuple{Int,Int}, Float64}(), 
-                          Dict{Tuple{Int,Int}, Symbol}(), 
-                          false)
+
+    return InteractiveMaze(grid, γ, height, width,
+        Dict{Tuple{Int,Int},Float64}(),
+        Dict{Tuple{Int,Int},Symbol}(),
+        false)
 end
 
 # Cycle through field types
@@ -347,7 +255,7 @@ function cycle_field_type(field::MazeField)
     if field isa NormalField
         return WallField()
     elseif field isa WallField
-        return GoalField() 
+        return GoalField()
     elseif field isa GoalField
         return NormalField(-5.0)  # Pit (negative normal field)
     else
@@ -363,28 +271,28 @@ end
 # Solve the interactive maze
 function solve_interactive_maze!(interactive_maze::InteractiveMaze)
     maze_mdp = to_maze_mdp(interactive_maze)
-    
+
     # Solve using value iteration
     values = value_iteration(maze_mdp; tol=1e-6)
     policy = extract_policy(maze_mdp, values)
-    
+
     # Store results
     interactive_maze.current_values = values
     interactive_maze.current_policy = policy
     interactive_maze.solved = true
-    
+
     return values, policy
 end
 
 # Global maze state
-const GLOBAL_MAZE = Ref{Union{InteractiveMaze, Nothing}}(nothing)
+const GLOBAL_MAZE = Ref{Union{InteractiveMaze,Nothing}}(nothing)
 
 # Initialize maze
 function init_maze(height=6, width=6)
     maze = InteractiveMaze(height, width)
     # Add some initial interesting features
     maze.grid[2, 2] = WallField()
-    maze.grid[3, 2] = WallField() 
+    maze.grid[3, 2] = WallField()
     maze.grid[height, width] = GoalField()
     maze.grid[height-1, width-1] = NormalField(-5.0)  # Pit
     GLOBAL_MAZE[] = maze
@@ -407,7 +315,7 @@ function maze_to_json(maze::InteractiveMaze)
             else
                 "normal"
             end
-            
+
             cell_data = Dict(
                 "type" => field_type,
                 "reward" => field isa NormalField ? field.reward : 0.0,
@@ -419,7 +327,7 @@ function maze_to_json(maze::InteractiveMaze)
         end
         push!(grid_data, row_data)
     end
-    
+
     return Dict(
         "grid" => grid_data,
         "height" => maze.height,
@@ -773,55 +681,55 @@ route("/maze/state") do
     json(maze_to_json(GLOBAL_MAZE[]))
 end
 
-route("/maze/click/:row/:col", method = POST) do
+route("/maze/click/:row/:col", method=POST) do
     if GLOBAL_MAZE[] === nothing
         init_maze()
     end
-    
+
     maze = GLOBAL_MAZE[]
     row = parse(Int, params()[:row]) + 1  # Convert from 0-based to 1-based
     col = parse(Int, params()[:col]) + 1
-    
+
     # Check bounds
     if 1 <= row <= maze.height && 1 <= col <= maze.width
         # Cycle the field type
         old_field = maze.grid[row, col]
         new_field = cycle_field_type(old_field)
         maze.grid[row, col] = new_field
-        
+
         # Clear solution when maze changes
         maze.solved = false
-        maze.current_values = Dict{Tuple{Int,Int}, Float64}()
-        maze.current_policy = Dict{Tuple{Int,Int}, Symbol}()
+        maze.current_values = Dict{Tuple{Int,Int},Float64}()
+        maze.current_policy = Dict{Tuple{Int,Int},Symbol}()
     end
-    
+
     json(maze_to_json(maze))
 end
 
-route("/maze/solve", method = POST) do
+route("/maze/solve", method=POST) do
     if GLOBAL_MAZE[] === nothing
         init_maze()
     end
-    
+
     maze = GLOBAL_MAZE[]
     solve_interactive_maze!(maze)
-    
+
     json(maze_to_json(maze))
 end
 
-route("/maze/reset", method = POST) do
+route("/maze/reset", method=POST) do
     if GLOBAL_MAZE[] === nothing
         init_maze()
     end
-    
+
     maze = GLOBAL_MAZE[]
     for i in 1:maze.height, j in 1:maze.width
         maze.grid[i, j] = NormalField()
     end
     maze.solved = false
-    maze.current_values = Dict{Tuple{Int,Int}, Float64}()
-    maze.current_policy = Dict{Tuple{Int,Int}, Symbol}()
-    
+    maze.current_values = Dict{Tuple{Int,Int},Float64}()
+    maze.current_policy = Dict{Tuple{Int,Int},Symbol}()
+
     json(maze_to_json(maze))
 end
 
@@ -835,14 +743,14 @@ function start_maze_server(port=8080)
     println("   - See optimal policy displayed with arrows")
     println("   - Use 'Reset Maze' to start over")
     println("\n⏹️  Press Ctrl+C to stop the server")
-    
+
     # Initialize maze
     init_maze()
-    
+
     # Start server with correct Genie configuration
     Genie.config.server_port = port
     Genie.config.run_as_server = true
-    
+
     up()
 end
 
