@@ -1,8 +1,17 @@
 # ====================================================================
 # INTERACTIVE WEB GUI WITH GENIE - Backend Logic
 # ====================================================================
+# This interactive web application provides a GUI for creating and
+# solving mazes using value iteration with real-time visualization.
+# ====================================================================
 
 using Genie, Genie.Router, Genie.Renderer.Json
+
+import Bhramari
+using Bhramari.MarkovDecisionProcesses
+
+# Load shared maze definitions
+include("../simple_maze.jl")
 
 # ====================================================================
 # DOMAIN MODEL

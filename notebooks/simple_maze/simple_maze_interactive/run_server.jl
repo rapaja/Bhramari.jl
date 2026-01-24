@@ -1,7 +1,4 @@
-println("Loading Bhramari MDP implementation...")
-include("../simple_maze_console.jl")
-
-println("Loading web GUI...")
+println("Loading web GUI (includes shared maze definitions)...")
 include("mdp_example.jl")
 
 println("\nTesting basic functionality...")
