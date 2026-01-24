@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Maze MDP</title>
+    <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Interactive Maze MDP</h1>
+        
+        <div class="instructions">
+            <h3>Instructions:</h3>
+            <ul>
+                <li>Click on any cell to cycle through field types: Normal → Wall → Goal → Pit → Normal</li>
+                <li>Click "Solve Maze" to run value iteration and see the optimal policy</li>
+                <li>Blue arrows show the optimal actions</li>
+                <li>Cell values show the computed state values</li>
+                <li>Click "Reset Maze" to clear everything</li>
+            </ul>
+        </div>
+        
+        <div class="controls">
+            <button onclick="solveMaze()">Solve Maze</button>
+            <button class="reset-btn" onclick="resetMaze()">Reset Maze</button>
+        </div>
+        
+        <div class="status" id="status">Click "Solve Maze" to compute the optimal policy</div>
+        
+        <div class="maze-container">
+            <div class="maze-grid" id="maze-grid">
+                <!-- Maze cells will be generated here -->
+            </div>
+        </div>
+        
+        <div class="legend">
+            <div class="legend-item">
+                <div class="legend-color cell-normal"></div>
+                <span>Normal Field (-1 reward)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color cell-wall"></div>
+                <span>Wall (impassable)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color cell-goal"></div>
+                <span>Goal (0 reward)</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-color cell-pit"></div>
+                <span>Pit (-5 reward)</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="/assets/app.js"></script>
+</body>
+</html>
