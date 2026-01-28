@@ -13,24 +13,65 @@ export bellman_update!, v_by_value_iteration, v_by_policy_iteration
 # Abstract data types
 # ---------------------------------------------------------
 
+"""Base abstract type for Markov Decision Processes (MDPs).
+Parametrized by state type `S` and action type `A`."""
 abstract type MarkovDecisionProcess{S,A} end
+
+"""Base abstract type for deterministic MDPs.
+Parametrized by state type `S` and action type `A`."""
 abstract type DeterministicMarkovDecisionProcess{S,A} <: MarkovDecisionProcess{S,A} end
+
+"""Base abstract type for stochastic MDPs.
+Parametrized by state type `S` and action type `A`."""
 abstract type StochasticMarkovDecisionProcess{S,A} <: MarkovDecisionProcess{S,A} end
 
+"""Base abstract type for policies.
+Parametrized by state type `S` and action type `A`.
+
+A policy maps states to actions. 
+The mapping can be static or dynamic, deterministic or stochastic.
+"""
 abstract type Policy{S,A} end
+
+"""Base abstract type for policy distributions.
+Parametrized by state type `S` and action type `A`."""
 abstract type PolicyDistribution{S,A} end
 
+"""Base abstract type for state value functions.
+Parametrized by state type `S`."""
 abstract type VFunction{S} end
+
+"""Base abstract type for action value functions.
+Parametrized by state type `S` and action type `A`."""
 abstract type QFunction{S,A} end
 
+"""Base abstract type for tabular state value functions.
+Parametrized by state type `S`.
+
+A tabular value function can independently store and update
+the value estimates for each state."""
 abstract type TabularVFunction{S} <: VFunction{S} end
+
+"""Base abstract type for tabular action value functions.
+Parametrized by state type `S` and action type `A`.
+
+A tabular Q function can independently store and update
+the value estimates for each state-action pair."""
 abstract type TabularQFunction{S,A} <: QFunction{S,A} end
+
+"""Base abstract type for tabular policies.
+Parametrized by state type `S` and action type `A`.
+
+A tabular policy can independently store and update
+the action selected in each state."""
 abstract type TabularPolicy{S,A} <: Policy{S,A} end
 
 
 # Basic interfaces
 # ---------------------------------------------------------
 
+"""Convert MDP to standard tuple representation:
+(states, actions, transition_function, reward_function, discount_factor)"""
 to_std_tuple(mdp::MarkovDecisionProcess) = error("Not implemented for type $(typeof(mdp))")
 
 # Policies and value functions can be copied
@@ -56,14 +97,22 @@ Base.getindex(q::QFunction, s) = error("Not implemented for QFunction type $(typ
 (v::VFunction)(s) = error("Not implemented for VFunction type $(typeof(v))")
 (q::QFunction)(s, a) = error("Not implemented for QFunction type $(typeof(q))")
 
-# MDPs, policies and value functions can provide their states
+"""
+    get_states(obj)
+
+Get the collection of states associated with the given MDP, policy, policy distribution, or value function.
+"""
 get_states(dmdp::MarkovDecisionProcess) = error("Not implemented for MDP type $(typeof(dmdp))")
 get_states(policy::Policy) = error("Not implemented for Policy type $(typeof(policy))")
 get_states(policy_dist::PolicyDistribution) = error("Not implemented for PolicyDistribution type $(typeof(policy_dist))")
 get_states(v::VFunction) = error("Not implemented for VFunction type $(typeof(v))")
 get_states(q::QFunction) = error("Not implemented for QFunction type $(typeof(q))")
 
-# MDPs, policies and Q functions can provide their actions 
+"""
+    get_actions(obj)
+
+Get the collection of actions associated with the given MDP, policy, policy distribution, or Q function.
+"""
 get_actions(dmdp::MarkovDecisionProcess) = error("Not implemented for MDP type $(typeof(dmdp))")
 get_actions(policy::Policy) = error("Not implemented for Policy type $(typeof(policy))")
 get_actions(policy_dist::PolicyDistribution) = error("Not implemented for PolicyDistribution type $(typeof(policy_dist))")
