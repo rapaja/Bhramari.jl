@@ -2,69 +2,95 @@
 # PLOTTING FUNCTIONS FOR FIRST-ORDER SYSTEM STABILIZATION
 # ====================================================================
 
-using Plots
+using UnicodePlots
 using Printf
 
 """
 Plot state trajectories, control inputs, and rewards
 """
 function plot_trajectories(trajectories, n_steps)
-    # Create three subplots
-    p1 = plot(title="State Trajectory", xlabel="Time Step", ylabel="State x",
-        legend=:topright, size=(800, 600))
-    p2 = plot(title="Control Input", xlabel="Time Step", ylabel="Control u",
-        legend=:topright, size=(800, 600))
-    p3 = plot(title="Reward", xlabel="Time Step", ylabel="Reward",
-        legend=:topright, size=(800, 600))
-
+    println("\n=== STATE TRAJECTORIES ===")
+    
+    # Collect all trajectory data
+    all_x_data = []
+    all_u_data = []
+    all_r_data = []
+    labels = []
+    
     for traj in trajectories
-        x0 = traj.x0
-        plot!(p1, 0:n_steps, traj.x, label="x₀ = $x0", linewidth=2)
-        plot!(p2, 1:n_steps, traj.u, label="x₀ = $x0", linewidth=2)
-        plot!(p3, 1:n_steps, traj.r, label="x₀ = $x0", linewidth=2)
+        push!(all_x_data, traj.x)
+        push!(all_u_data, traj.u) 
+        push!(all_r_data, traj.r)
+        push!(labels, "x₀=$(traj.x0)")
     end
-
-    # Add reference line at x=0
-    hline!(p1, [0.0], label="Target", linestyle=:dash, color=:black, linewidth=2)
-
-    display(p1)
-    display(p2)
-    display(p3)
-
+    
+    # Plot state trajectories
+    p1 = lineplot(0:n_steps, all_x_data[1], 
+                 title="State Trajectory", xlabel="Time Step", ylabel="State x",
+                 name=labels[1], width=80, height=20)
+    
+    for i in 2:length(all_x_data)
+        lineplot!(p1, 0:n_steps, all_x_data[i], name=labels[i])
+    end
+    
+    # Add zero reference line
+    zero_line = zeros(n_steps+1)
+    lineplot!(p1, 0:n_steps, zero_line, name="Target")
+    println(p1)
+    
+    println("\n=== CONTROL INPUTS ===")
+    
+    # Plot control inputs
+    p2 = lineplot(1:n_steps, all_u_data[1],
+                 title="Control Input", xlabel="Time Step", ylabel="Control u", 
+                 name=labels[1], width=80, height=20)
+    
+    for i in 2:length(all_u_data)
+        lineplot!(p2, 1:n_steps, all_u_data[i], name=labels[i])
+    end
+    println(p2)
+    
+    println("\n=== REWARDS ===")
+    
+    # Plot rewards  
+    p3 = lineplot(1:n_steps, all_r_data[1],
+                 title="Reward", xlabel="Time Step", ylabel="Reward",
+                 name=labels[1], width=80, height=20)
+    
+    for i in 2:length(all_r_data)
+        lineplot!(p3, 1:n_steps, all_r_data[i], name=labels[i])
+    end
+    println(p3)
+    
     return p1, p2, p3
 end
 
 """
 Plot the optimal policy and value function
 """
-function plot_policy_and_value(mdp, policy)
+function plot_policy_and_value(mdp, policy, value_func)
     states = get_states(mdp)
     state_values = [bin_to_state(mdp, s) for s in states]
-    policy_actions = [mdp.action_to_input(policy.π[s]) for s in states]
-    value_function = [policy.V[s] for s in states]
+    policy_actions = [mdp.action_to_input(policy[s]) for s in states]
+    value_function = [value_func[s] for s in states]
 
-    p4 = plot(state_values, policy_actions,
+    println("\n=== OPTIMAL CONTROL POLICY ===")
+    p4 = lineplot(state_values, policy_actions,
         title="Optimal Control Policy",
         xlabel="State x",
         ylabel="Control u",
-        label="Policy π(x)",
-        linewidth=2,
-        marker=:circle,
-        markersize=3,
-        size=(800, 600))
+        width=80,
+        height=20)
+    println(p4)
 
-    p5 = plot(state_values, value_function,
+    println("\n=== VALUE FUNCTION ===")
+    p5 = lineplot(state_values, value_function,
         title="Value Function",
         xlabel="State x",
         ylabel="V(x)",
-        label="V(x)",
-        linewidth=2,
-        marker=:circle,
-        markersize=3,
-        size=(800, 600))
-
-    display(p4)
-    display(p5)
+        width=80,
+        height=20)
+    println(p5)
 
     return p4, p5
 end

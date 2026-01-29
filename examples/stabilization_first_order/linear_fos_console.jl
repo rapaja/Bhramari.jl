@@ -81,8 +81,8 @@ println()
 # ====================================================================
 
 println("Running value iteration...")
-solver = ValueIterationSolver(max_iterations=1000, tolerance=1e-6, verbose=true)
-policy = solve(solver, mdp)
+optimal_values, convergence_delta, num_iterations = v_by_value_iteration(mdp)
+optimal_policy = greedy_policy(optimal_values, mdp)
 println("Value iteration completed!")
 println()
 
@@ -104,7 +104,7 @@ function simulate_policy(mdp::FirstOrderSystemMDP, policy, x0::Float64, n_steps:
         state = state_to_bin(mdp, x)
 
         # Get action from policy
-        action = policy.π[state]
+        action = policy[state]
         u = mdp.action_to_input(action)
 
         # Compute reward
@@ -136,13 +136,13 @@ n_steps = 100
 # Simulate for all initial conditions
 trajectories = []
 for x0 in initial_conditions
-    x_hist, u_hist, r_hist = simulate_policy(mdp, policy, x0, n_steps)
+    x_hist, u_hist, r_hist = simulate_policy(mdp, optimal_policy, x0, n_steps)
     push!(trajectories, (x0=x0, x=x_hist, u=u_hist, r=r_hist))
 end
 
 # Create plots
 plot_trajectories(trajectories, n_steps)
-plot_policy_and_value(mdp, policy)
+plot_policy_and_value(mdp, optimal_policy, optimal_values)
 
 println("\nSimulation completed!")
 println("Observations:")
