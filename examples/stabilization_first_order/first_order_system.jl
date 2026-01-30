@@ -17,32 +17,25 @@ using Bhramari.MarkovDecisionProcesses
 """
     FirstOrderSystemMDP
 
-A general MDP for first-order dynamical systems.
+A general MDP for first-order dynamical systems with discrete states and actions.
 
-State: x where x is a continuous value (discretized)
-All states are assumed measurable.
+State: Discrete state values from a predefined vector
+Actions: Discrete action values from a predefined vector
 
-Dynamics: x[k+1] = f(x[k], u[k])
-where x is scalar and u is the control input.
+Dynamics: state_next = f(state, action)
+where both state and action are discrete values.
 """
-struct FirstOrderSystemMDP{A} <: DeterministicMarkovDecisionProcess{Int,A}
-    # Discretization parameters
-    n_bins::Int                     # Number of bins for x
+struct FirstOrderSystemMDP{S,A} <: DeterministicMarkovDecisionProcess{S,A}
+    # Discrete state and action spaces
+    states::Vector{S}               # Available discrete states
+    actions::Vector{A}              # Available discrete actions
 
-    # State range
-    x_min::Float64                  # Minimum value for x
-    x_max::Float64                  # Maximum value for x
-
-    # Actions
-    actions::Vector{A}              # Available actions
-    action_to_input::Function       # Maps action to control input u
-
-    # Dynamics function: (x, u) -> x_next
-    # x is scalar, u is scalar, returns x_next
+    # Dynamics function: (state, action) -> next_state
+    # Takes discrete state and action values, returns next discrete state
     dynamics::Function
 
-    # Reward function: (x, u) -> reward
-    # x is the state value, u is the control input
+    # Reward function: (state, action) -> reward
+    # Takes discrete state and action values, returns reward
     reward_function::Function
 
     # MDP parameter
@@ -50,53 +43,27 @@ struct FirstOrderSystemMDP{A} <: DeterministicMarkovDecisionProcess{Int,A}
 end
 
 # Constructor
-function FirstOrderSystemMDP{A}(;
-    n_bins::Int=41,
-    x_min::Float64=-2.0,
-    x_max::Float64=2.0,
+function FirstOrderSystemMDP{S,A}(;
+    states::Vector{S},
     actions::Vector{A},
-    action_to_input::Function,
     dynamics::Function,
     reward_function::Function,
     γ::Float64=0.95
-) where A
-    return FirstOrderSystemMDP{A}(
-        n_bins,
-        x_min, x_max,
-        actions, action_to_input,
+) where {S,A}
+    return FirstOrderSystemMDP{S,A}(
+        states, actions,
         dynamics,
         reward_function, γ
     )
 end
 
 # ====================================================================
-# HELPER FUNCTIONS
-# ====================================================================
-
-"""Convert continuous state value to discrete bin index"""
-function state_to_bin(sys::FirstOrderSystemMDP, value::Float64)
-    # Clamp to valid range
-    value = clamp(value, sys.x_min, sys.x_max)
-
-    # Convert to bin
-    bin_width = (sys.x_max - sys.x_min) / sys.n_bins
-    bin = floor(Int, (value - sys.x_min) / bin_width) + 1
-    return clamp(bin, 1, sys.n_bins)
-end
-
-"""Convert discrete bin to continuous state value"""
-function bin_to_state(sys::FirstOrderSystemMDP, bin::Int)
-    bin_width = (sys.x_max - sys.x_min) / sys.n_bins
-    return sys.x_min + (bin - 0.5) * bin_width
-end
-
-# ====================================================================
 # MDP INTERFACE IMPLEMENTATION
 # ====================================================================
 
-"""Generate all valid states (x_bin)"""
+"""Generate all valid states"""
 function Bhramari.MarkovDecisionProcesses.get_states(sys::FirstOrderSystemMDP)
-    return collect(1:sys.n_bins)
+    return sys.states
 end
 
 """Available actions"""
@@ -106,31 +73,12 @@ Bhramari.MarkovDecisionProcesses.get_actions(sys::FirstOrderSystemMDP) = sys.act
 Bhramari.MarkovDecisionProcesses.get_discount_factor(sys::FirstOrderSystemMDP) = sys.γ
 
 """Terminal state check - no terminal states by default"""
-Bhramari.MarkovDecisionProcesses.is_terminal_state(::FirstOrderSystemMDP, ::Int) = false
+Bhramari.MarkovDecisionProcesses.is_terminal_state(::FirstOrderSystemMDP, ::Any) = false
 
 """Transition function: returns next state given current state and action"""
 Bhramari.MarkovDecisionProcesses.get_transition_function(sys::FirstOrderSystemMDP) =
-    (state::Int, action) -> begin
-        # Convert discrete state to continuous value
-        x = bin_to_state(sys, state)
+    (state, action) -> sys.dynamics(state, action)
 
-        # Get control input from action
-        u = sys.action_to_input(action)
-
-        # Apply dynamics
-        x_next = sys.dynamics(x, u)
-
-        # Convert back to discrete state
-        return state_to_bin(sys, x_next)
-    end
-
-"""Reward function: uses the system's reward function"""
+"""Reward function: uses the system's reward function directly"""
 Bhramari.MarkovDecisionProcesses.get_reward_function(sys::FirstOrderSystemMDP) =
-    (state::Int, action) -> begin
-        # Convert to continuous value
-        x = bin_to_state(sys, state)
-        u = sys.action_to_input(action)
-
-        # Compute reward
-        return sys.reward_function(x, u)
-    end
+    (state, action) -> sys.reward_function(state, action)

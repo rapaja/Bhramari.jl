@@ -7,7 +7,8 @@ export initialize_policy, initialize_v_function, initialize_q_function
 export randomized_policy
 export DictPolicy, DictVFunction
 export greedy_policy, value_update!, evaluate_policy
-export bellman_update!, v_by_value_iteration, v_by_policy_iteration
+export bellman_update!, v_by_value_iteration, v_by_value_iteration_with_progress, run_value_iteration_with_progress
+export v_by_policy_iteration
 
 
 # Abstract data types
@@ -264,11 +265,83 @@ function v_by_value_iteration(dmdp::DeterministicMarkovDecisionProcess, v0::Tabu
     end
     return v, δ, iter
 end
+
+"""
+    v_by_value_iteration_with_progress(dmdp, v0; tol, max_iter)
+
+Generator-based value iteration that yields progress information during computation.
+
+Yields a named tuple `(iteration, delta, value_function, converged, elapsed_time)` 
+after each iteration.
+
+# Arguments
+- `dmdp`: Deterministic Markov Decision Process
+- `v0`: Initial value function
+- `tol`: Convergence tolerance (default: from global config)
+- `max_iter`: Maximum iterations (default: from global config)
+
+# Returns
+Generator that yields progress information and finally returns `(v, δ, iter)`
+
+# Examples
+```julia
+# Basic usage - handle progress yourself
+for progress in v_by_value_iteration_with_progress(mdp, v0)
+    println("Iteration: \$(progress.iteration), δ = \$(progress.delta)")
+    if progress.converged
+        println("Converged!")
+        break
+    end
+end
+
+# Get final result
+result = nothing
+for progress in v_by_value_iteration_with_progress(mdp, v0)
+    result = progress
+end
+final_v, final_delta, final_iter = result.value_function, result.delta, result.iteration
+```
+"""
+function v_by_value_iteration_with_progress(
+    dmdp::DeterministicMarkovDecisionProcess, 
+    v0::TabularVFunction; 
+    tol=_CONFIG.tol, 
+    max_iter=_CONFIG.max_iter
+)
+    return Channel() do ch
+        v, δ, iter = copy(v0), Inf, 0
+        start_time = time()
+        
+        while iter < max_iter
+            δ = bellman_update!(dmdp, v)
+            iter += 1
+            
+            progress = (
+                iteration = iter,
+                delta = δ,
+                value_function = copy(v),
+                converged = δ < tol,
+                elapsed_time = time() - start_time
+            )
+            
+            put!(ch, progress)
+            
+            if δ < tol
+                break
+            end
+        end
+    end
+end
 v_by_value_iteration(T::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
     v_by_value_iteration(dmdp, initialize_v_function(T, dmdp); tol=tol, max_iter=max_iter)
 v_by_value_iteration(dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
     v_by_value_iteration(DictVFunction, dmdp; tol=tol, max_iter=max_iter)
 
+# Convenience functions for generator-based value iteration
+v_by_value_iteration_with_progress(T::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess; kwargs...) =
+    v_by_value_iteration_with_progress(dmdp, initialize_v_function(T, dmdp); kwargs...)
+v_by_value_iteration_with_progress(dmdp::DeterministicMarkovDecisionProcess; kwargs...) =
+    v_by_value_iteration_with_progress(DictVFunction, dmdp; kwargs...)
 
 function v_by_policy_iteration(VFuncType::Type{<:TabularVFunction}, PolicyType::Type{<:TabularPolicy}, dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter)
     states = get_states(dmdp)

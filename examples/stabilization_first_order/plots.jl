@@ -70,12 +70,11 @@ Plot the optimal policy and value function
 """
 function plot_policy_and_value(mdp, policy, value_func)
     states = get_states(mdp)
-    state_values = [bin_to_state(mdp, s) for s in states]
-    policy_actions = [mdp.action_to_input(policy[s]) for s in states]
+    policy_actions = [policy[s] for s in states]
     value_function = [value_func[s] for s in states]
 
     println("\n=== OPTIMAL CONTROL POLICY ===")
-    p4 = lineplot(state_values, policy_actions,
+    p4 = lineplot(states, policy_actions,
         title="Optimal Control Policy",
         xlabel="State x",
         ylabel="Control u",
@@ -84,7 +83,7 @@ function plot_policy_and_value(mdp, policy, value_func)
     println(p4)
 
     println("\n=== VALUE FUNCTION ===")
-    p5 = lineplot(state_values, value_function,
+    p5 = lineplot(states, value_function,
         title="Value Function",
         xlabel="State x",
         ylabel="V(x)",
