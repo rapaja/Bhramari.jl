@@ -67,7 +67,7 @@ const actions = range(a_min, a_max, length=n_actions) |> collect
 function find_closest_state(states::Vector{Float64}, x::Float64)
     # Clamp to valid range
     x_clamped = clamp(x, states[1], states[end])
-    
+
     # Find closest state
     idx = argmin(abs.(states .- x_clamped))
     return states[idx]
@@ -77,7 +77,7 @@ end
 function discrete_dynamics(state::Float64, action::Float64)
     # Apply continuous dynamics
     x_next = first_order_dynamics(state, action)
-    
+
     # Map back to closest discrete state
     return find_closest_state(states, x_next)
 end
@@ -113,34 +113,47 @@ using Printf
 println(@sprintf("%-10s %-15s %-10s", "Iter", "Delta", "Time (s)"))
 println("-"^50)
 
-global result = nothing
-for progress in v_by_value_iteration_with_progress(mdp; tol=1e-9, max_iter=10000)
-    global result = (progress.value_function, progress.delta, progress.iteration)
-    
+alg = ValueIterationAlgorithm(mdp; tol=1e-9, max_iter=10000)
+num_iterations = 0
+deltas = Float64[]
+start_time = time()
+for progress in alg
+    num_iterations = progress.iteration
+    push!(deltas, progress.delta)
+    elapsed_time = time() - start_time
+
     if progress.iteration % 50 == 0 || progress.converged
-        println(@sprintf("%-10d %-15.6e %-10.2f", 
-                progress.iteration, progress.delta, progress.elapsed_time))
-    end
-    
-    if progress.converged
-        break
+        println(@sprintf("%-10d %-15.6e %-10.2f",
+            progress.iteration, progress.delta, elapsed_time))
     end
 end
 
-if result === nothing
-    error("Value iteration did not produce any results")
-end
-
-optimal_values, convergence_delta, num_iterations = result
+optimal_values = alg.v
 optimal_policy = greedy_policy(optimal_values, mdp)
 
 println("="^50)
-final_status = convergence_delta < 1e-9 ? "CONVERGED" : "MAX ITERATIONS REACHED"
+final_status = deltas[end] < 1e-9 ? "CONVERGED" : "MAX ITERATIONS REACHED"
 println("Final Status: $final_status")
-println("Final δ: $(convergence_delta)")
+println("Final δ: $(deltas[end])")
 println("Total iterations: $(num_iterations)")
 println("="^50)
 println()
+
+# Plot convergence
+if length(deltas) > 1
+    println("\n" * "="^50)
+    println("CONVERGENCE PLOT (LOG SCALE)")
+    println("="^50)
+    plt_conv = lineplot(1:length(deltas), deltas,
+        title="Value Iteration Convergence",
+        xlabel="Iteration",
+        ylabel="Delta (log scale)",
+        width=60,
+        height=15,
+        yscale=:log10)
+    println(plt_conv)
+    println()
+end
 
 # Option 2: Custom progress handling using the generator directly
 # println("Running value iteration with custom progress handling...")

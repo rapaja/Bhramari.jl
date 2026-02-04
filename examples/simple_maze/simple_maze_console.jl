@@ -101,8 +101,19 @@ function solve_maze_example()
     println("\nSolving using Value Iteration...")
 
     # Solve using value iteration
-    optimal_values, _, _ = v_by_value_iteration(maze)
+    alg = ValueIterationAlgorithm(maze)
+    num_iterations = 0
+    deltas = Float64[]
+    for progress in alg
+        num_iterations = progress.iteration
+        push!(deltas, progress.delta)
+    end
+    optimal_values = alg.v
     optimal_policy = greedy_policy(optimal_values, maze)
+
+    println("\nConvergence:")
+    println("  - Iterations: $num_iterations")
+    println("  - Final delta: $(deltas[end])")
 
     # Display results
     println("\nOptimal Values:")

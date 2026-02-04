@@ -51,12 +51,32 @@ println()
 # ====================================================================
 
 println("Running value iteration...")
-optimal_values, convergence_delta, num_iterations = v_by_value_iteration(mdp)
+alg = ValueIterationAlgorithm(mdp)
+num_iterations = 0
+deltas = Float64[]
+for progress in alg
+    num_iterations = progress.iteration
+    push!(deltas, progress.delta)
+end
+optimal_values = alg.v
 optimal_policy = greedy_policy(optimal_values, mdp)
 
 println("Value iteration converged!")
 println("  - Iterations: $num_iterations")
-println("  - Final error: $convergence_delta")
+println("  - Final error: $(deltas[end])")
+
+# Plot convergence
+if length(deltas) > 1
+    println("\nConvergence Plot (log scale):")
+    plt = lineplot(1:length(deltas), deltas,
+        title="Value Iteration Convergence",
+        xlabel="Iteration",
+        ylabel="Delta (log scale)",
+        yscale=:log10,
+        width=60,
+        height=15)
+    println(plt)
+end
 println()
 
 # ====================================================================
@@ -73,7 +93,7 @@ for x_val in test_states
     action = optimal_policy[state_bin]
     control = mdp.action_to_input(action)
     value = optimal_values[state_bin]
-    
+
     println(@sprintf("%8.1f | %7.1f | %7.2f", x_val, control, value))
 end
 println()
@@ -85,7 +105,7 @@ println()
 function test_stabilization(mdp, policy, x0::Float64, max_steps::Int=20)
     println("=== STABILIZATION TEST ===")
     println("Simulating from x₀ = $x0...")
-    
+
     x = x0
     println("Step | State  | Control")
     println("-----|--------|--------")
@@ -93,12 +113,12 @@ function test_stabilization(mdp, policy, x0::Float64, max_steps::Int=20)
         state_bin = state_to_bin(mdp, x)
         action = policy[state_bin]
         control = mdp.action_to_input(action)
-        
-        println(@sprintf("%4d | %6.3f | %7.3f", step-1, x, control))
-        
+
+        println(@sprintf("%4d | %6.3f | %7.3f", step - 1, x, control))
+
         # Apply dynamics
         x = mdp.dynamics(x, control)
-        
+
         # Check if we've stabilized (close to zero)
         if abs(x) < 0.01
             println(@sprintf("%4d | %6.3f | %7.3f", step, x, 0.0))
@@ -106,12 +126,12 @@ function test_stabilization(mdp, policy, x0::Float64, max_steps::Int=20)
             return true
         end
     end
-    
+
     if abs(x) >= 0.01
         println(@sprintf("%4d | %6.3f | %7.3f (continuing...)", max_steps, x, 0.0))
         println("System converging but not fully stabilized in $max_steps steps")
     end
-    
+
     return false
 end
 

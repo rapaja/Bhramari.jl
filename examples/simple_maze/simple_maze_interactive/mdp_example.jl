@@ -68,8 +68,15 @@ function solve_interactive_maze!(interactive_maze::InteractiveMaze)
     maze_mdp = to_maze_mdp(interactive_maze)
 
     # Solve using value iteration
-    values, _, _ = v_by_value_iteration(maze_mdp; tol=1e-6)
+    alg = ValueIterationAlgorithm(maze_mdp; tol=1e-6)
+    num_iterations = 0
+    for progress in alg
+        num_iterations = progress.iteration
+    end
+    values = alg.v
     policy = greedy_policy(values, maze_mdp)
+
+    println("Value iteration converged in $num_iterations iterations")
 
     # Store results - convert to Dict
     for s in get_states(maze_mdp)

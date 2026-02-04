@@ -159,21 +159,29 @@ function solve_inverted_pendulum_example()
     println("(This may take a minute...)")
 
     # Solve using value iteration
-    optimal_values, num_iterations, convergence_values = v_by_value_iteration(pendulum)
+    alg = ValueIterationAlgorithm(pendulum)
+    num_iterations = 0
+    deltas = Float64[]
+    for progress in alg
+        num_iterations = progress.iteration
+        push!(deltas, progress.delta)
+    end
+    optimal_values = alg.v
     optimal_policy = greedy_policy(optimal_values, pendulum)
 
     println("\nValue Iteration completed!")
     println("  - Converged in $num_iterations iterations")
+    println("  - Final delta: $(deltas[end])")
 
     # Plot convergence
-    if length(convergence_values) > 1
+    if length(deltas) > 1
         println("\n" * "="^70)
-        println("CONVERGENCE PLOT")
+        println("CONVERGENCE PLOT (LOG SCALE)")
         println("="^70)
-        plt_conv = lineplot(1:length(convergence_values), convergence_values,
+        plt_conv = lineplot(1:length(deltas), deltas,
             title="Value Iteration Convergence",
             xlabel="Iteration",
-            ylabel="Max Value Change",
+            ylabel="Delta (log scale)",
             width=60,
             height=15,
             yscale=:log10)
