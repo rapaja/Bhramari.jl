@@ -8,4 +8,8 @@ include("MarkovDecisionProcesses/_mdp_global_config.jl")
 include("MarkovDecisionProcesses/_mdp.jl")
 end # module MarkovDecisionProcesses
 
+module ReinforcementLearning
+include("ReinforcementLearning/_rl.jl")
+end # module ReinforcementLearning
+
 end # module Bhramari
