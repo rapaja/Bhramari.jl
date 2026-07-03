@@ -100,10 +100,11 @@ Bhramari.MarkovDecisionProcesses.get_transition_function(maze::MazeMDP) =
         return is_valid_position(maze, next_pos) ? next_pos : state
     end
 
-# Reward function: returns immediate reward for taking action from state
+# Reward function: returns immediate reward for entering the next field
 Bhramari.MarkovDecisionProcesses.get_reward_function(maze::MazeMDP) =
     (state::Tuple{Int,Int}, action::Symbol) -> begin
-        row, col = state
-        field = maze.grid[row, col]
-        return get_reward(field)
+        next_pos = get_transition_function(maze)(state, action)
+        next_row, next_col = next_pos
+        next_field = maze.grid[next_row, next_col]
+        return get_reward(next_field)
     end

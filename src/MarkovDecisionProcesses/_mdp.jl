@@ -6,9 +6,11 @@ export to_std_tuple
 export initialize_policy, initialize_v_function, initialize_q_function
 export randomized_policy
 export DictPolicy, DictVFunction
-export greedy_policy, value_update!, evaluate_policy
-export bellman_update!, ValueIterationAlgorithm
-# export v_by_policy_iteration, PolicyIterationAlgorithm
+export greedy_policy, get_policy, value_update!, evaluate_policy, evaluate_policy_with_deltas
+export bellman_update!, find_optimal_value, find_policy_value
+export ValueIterationAlgorithm, PolicyEvaluationAlgorithm, PolicyIterationAlgorithm, GeneralizedPolicyIterationAlgorithm
+export policy_iteration!, generalized_policy_iteration!
+export PolicyFromVFunction
 
 
 # Abstract data types
@@ -159,6 +161,35 @@ get_actions(p::RandomizedPolicy) = get_actions(p.inner)
 
 randomized_policy(policy::Policy; ε=0.1) = RandomizedPolicy(policy, ε)
 
+"""Policy derived from a value function and an MDP model.
+
+The policy acts greedily by default and can optionally take a random action
+with probability `ε`.
+"""
+struct PolicyFromVFunction{S,A} <: Policy{S,A}
+    dmdp::DeterministicMarkovDecisionProcess{S,A}
+    v::VFunction{S}
+    ε::Float64
+end
+
+function _greedy_action(dmdp::DeterministicMarkovDecisionProcess, v::VFunction, s)
+    _, actions, next_state, reward, discount = to_std_tuple(dmdp)
+    return argmax(actions) do a
+        ns = next_state(s, a)
+        r = reward(s, a)
+        is_terminal_state(dmdp, ns) ? r : r + discount * v[ns]
+    end
+end
+
+Base.getindex(p::PolicyFromVFunction, s) = rand() < p.ε ? rand(get_actions(p.dmdp)) : _greedy_action(p.dmdp, p.v, s)
+(p::PolicyFromVFunction)(s) = p[s]
+Base.copy(p::PolicyFromVFunction) = PolicyFromVFunction(p.dmdp, copy(p.v), p.ε)
+get_states(p::PolicyFromVFunction) = get_states(p.dmdp)
+get_actions(p::PolicyFromVFunction) = get_actions(p.dmdp)
+
+get_policy(dmdp::DeterministicMarkovDecisionProcess, v::VFunction; ε=0.0) = PolicyFromVFunction(dmdp, copy(v), ε)
+get_policy(dmdp::DeterministicMarkovDecisionProcess, v::VFunction, ε::Real) = get_policy(dmdp, v; ε=ε)
+
 
 # Basic, dictionary-backed implementations of tabular
 # policies and value functions.
@@ -191,6 +222,22 @@ get_states(v::DictVFunction) = collect(keys(v.dict))
 initialize_v_function(::Type{<:DictVFunction}, mdp::MarkovDecisionProcess) = DictVFunction(Dict(s => rand() for s in get_states(mdp)))
 initialize_v_function(mdp::MarkovDecisionProcess) = initialize_v_function(DictVFunction, mdp)
 
+function _copy_tabular_policy(T::Type{<:TabularPolicy}, dmdp::MarkovDecisionProcess, policy::Policy)
+    copied_policy = initialize_policy(T, dmdp)
+    for s in get_states(dmdp)
+        copied_policy[s] = policy[s]
+    end
+    return copied_policy
+end
+
+function _copy_tabular_v_function(T::Type{<:TabularVFunction}, dmdp::MarkovDecisionProcess, v::VFunction)
+    copied_v = initialize_v_function(T, dmdp)
+    for s in get_states(dmdp)
+        copied_v[s] = v[s]
+    end
+    return copied_v
+end
+
 # Core functions and algorithms
 # =========================================================
 
@@ -208,6 +255,20 @@ function greedy_policy(T::Type{<:TabularPolicy}, v::VFunction, dmdp::Determinist
     return policy
 end
 greedy_policy(v::VFunction, dmdp::DeterministicMarkovDecisionProcess) = greedy_policy(DictPolicy, v, dmdp)
+
+function find_optimal_value(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter)
+    v = copy(v0)
+    δ = Inf
+    iter = 0
+    while iter < max_iter
+        δ = bellman_update!(dmdp, v)
+        iter += 1
+        if δ < tol
+            break
+        end
+    end
+    return v, δ, iter
+end
 
 
 # Policy evaluation via iterative value updates
@@ -228,20 +289,63 @@ function value_update!(dmdp::DeterministicMarkovDecisionProcess, v::TabularVFunc
 end
 
 function evaluate_policy(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter)
-    v, δ, iter = copy(v0), Inf, 0
-    while iter < max_iter
-        δ = value_update!(dmdp, v, policy)
-        if δ < tol
+    v, deltas, iter = evaluate_policy_with_deltas(dmdp, v0, policy; tol=tol, max_iter=max_iter)
+    δ = isempty(deltas) ? Inf : deltas[end]
+    return v, δ, iter
+end
+
+function evaluate_policy_with_deltas(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter)
+    alg = PolicyEvaluationAlgorithm(dmdp, _copy_tabular_v_function(DictVFunction, dmdp, v0), policy; tol=tol, max_iter=max_iter)
+    deltas = Float64[]
+    iter = 0
+    for progress in alg
+        iter = progress.iteration
+        push!(deltas, progress.delta)
+        if progress.converged
             break
         end
-        iter += 1
     end
-    return v, δ, iter
+    return alg.v, deltas, iter
 end
 evaluate_policy(T::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
     evaluate_policy(dmdp, initialize_v_function(T, dmdp), policy; tol=tol, max_iter=max_iter)
 evaluate_policy(dmdp::DeterministicMarkovDecisionProcess, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
     evaluate_policy(DictVFunction, dmdp, policy; tol=tol, max_iter=max_iter)
+find_policy_value(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    evaluate_policy(dmdp, v0, policy; tol=tol, max_iter=max_iter)
+
+
+struct PolicyEvaluationAlgorithm
+    tol::Float64
+    max_iter::Int
+    dmdp::DeterministicMarkovDecisionProcess
+    v::TabularVFunction
+    policy::Policy
+end
+
+PolicyEvaluationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, v0::TabularVFunction, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    PolicyEvaluationAlgorithm(tol, max_iter, dmdp, copy(v0), policy)
+PolicyEvaluationAlgorithm(VFuncType::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    PolicyEvaluationAlgorithm(dmdp, initialize_v_function(VFuncType, dmdp), policy; tol=tol, max_iter=max_iter)
+PolicyEvaluationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, policy::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    PolicyEvaluationAlgorithm(DictVFunction, dmdp, policy; tol=tol, max_iter=max_iter)
+
+function Base.iterate(alg::PolicyEvaluationAlgorithm, state=0)
+    if state >= alg.max_iter
+        return nothing
+    end
+
+    δ = value_update!(alg.dmdp, alg.v, alg.policy)
+    iter = state + 1
+
+    progress = (
+        iteration=iter,
+        delta=δ,
+        converged=δ < alg.tol,
+    )
+
+    return progress, iter
+end
 
 
 # Value iteration algorithm
@@ -297,96 +401,126 @@ function Base.iterate(alg::ValueIterationAlgorithm, state=0)
     return progress, iter
 end
 
-# Policy iteration algorithm
-# ----------------------------------------------------------
+struct PolicyIterationAlgorithm
+    tol::Float64
+    max_iter::Int
+    max_iter_value::Int
+    dmdp::DeterministicMarkovDecisionProcess
+    policy::TabularPolicy
+    v::TabularVFunction
+end
 
-# struct PolicyIterationAlgorithm
-#     tol::Float64
-#     max_iter::Int
-#     max_iter_value::Int
-#     dmdp::DeterministicMarkovDecisionProcess
-#     policy::TabularPolicy
-#     VFuncType::Type{<:TabularVFunction}
-# end
+PolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, v0::TabularVFunction, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
+    PolicyIterationAlgorithm(tol, max_iter, max_iter_value, dmdp, _copy_tabular_policy(DictPolicy, dmdp, policy0), copy(v0))
+PolicyIterationAlgorithm(VFuncType::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
+    PolicyIterationAlgorithm(dmdp, initialize_v_function(VFuncType, dmdp), policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+PolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
+    PolicyIterationAlgorithm(DictVFunction, dmdp, policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+PolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
+    PolicyIterationAlgorithm(DictVFunction, dmdp, initialize_policy(DictPolicy, dmdp); tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
 
-# function PolicyIterationAlgorithm(VFuncType::Type{<:TabularVFunction}, PolicyType::Type{<:TabularPolicy}, dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter)
-#     states = get_states(dmdp)
-#     @assert Set(states) == Set(get_states(policy0)) "States of MDP and initial policy must match."
-#     # Make a copy of the initial policy
-#     policy = PolicyType == typeof(policy0) ? copy(policy0) : begin
-#         p = initialize_policy(PolicyType, dmdp)
-#         for s in states
-#             p[s] = policy0[s]
-#         end
-#         p
-#     end
-#     # v = initialize_v_function(VFuncType, dmdp)
-#     return PolicyIterationAlgorithm(tol, max_iter, max_iter_value, dmdp, policy, VFuncType)
-# end
+function Base.iterate(alg::PolicyIterationAlgorithm, state=(0, false))
+    iter, done = state
+    if done || iter >= alg.max_iter
+        return nothing
+    end
 
-# PolicyIterationAlgorithm(VFuncType::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
-#     PolicyIterationAlgorithm(VFuncType, DictPolicy, dmdp, policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+    iter += 1
+    v_new, δ, _ = evaluate_policy(alg.dmdp, alg.v, alg.policy; tol=alg.tol, max_iter=alg.max_iter_value)
+    policy_new = greedy_policy(typeof(alg.policy), v_new, alg.dmdp)
+    policy_stable = all(alg.policy[s] == policy_new[s] for s in get_states(alg.dmdp))
 
-# PolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
-#     PolicyIterationAlgorithm(DictVFunction, DictPolicy, dmdp, policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+    for s in get_states(alg.dmdp)
+        alg.policy[s] = policy_new[s]
+        alg.v[s] = v_new[s]
+    end
 
-# PolicyIterationAlgorithm(VFuncType::Type{<:TabularVFunction}, PolicyType::Type{<:TabularPolicy}, dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
-#     PolicyIterationAlgorithm(VFuncType, PolicyType, dmdp, initialize_policy(PolicyType, dmdp); tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+    progress = (
+        iteration=iter,
+        delta=δ,
+        policy_stable=policy_stable,
+        converged=policy_stable,
+    )
 
-# PolicyIterationAlgorithm(VFuncType::Type{<:TabularVFunction}, dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
-#     PolicyIterationAlgorithm(VFuncType, DictPolicy, dmdp; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+    return progress, (iter, policy_stable)
+end
 
-# PolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
-#     PolicyIterationAlgorithm(DictVFunction, DictPolicy, dmdp; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
+function policy_iteration!(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter)
+    v = _copy_tabular_v_function(DictVFunction, dmdp, v0)
+    policy = _copy_tabular_policy(DictPolicy, dmdp, policy0)
+    iter = 0
+    while iter < max_iter
+        v, _, _ = evaluate_policy(dmdp, v, policy; tol=tol, max_iter=max_iter_value)
+        policy_new = greedy_policy(typeof(policy), v, dmdp)
+        iter += 1
+        if all(policy[s] == policy_new[s] for s in get_states(dmdp))
+            policy = policy_new
+            break
+        end
+        policy = policy_new
+    end
+    return policy, v, iter
+end
 
-# function Base.iterate(alg::PolicyIterationAlgorithm, state=0)
-#     if state >= alg.max_iter
-#         return nothing
-#     end
+policy_iteration!(dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter) =
+    policy_iteration!(dmdp, initialize_v_function(DictVFunction, dmdp), policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
 
-#     iter = state + 1
+struct GeneralizedPolicyIterationAlgorithm
+    tol::Float64
+    max_iter::Int
+    dmdp::DeterministicMarkovDecisionProcess
+    policy::TabularPolicy
+    v::TabularVFunction
+end
 
-#     # Policy evaluation: evaluate current policy
-#     v_new, _, _ = evaluate_policy(alg.dmdp, alg.v, alg.policy; tol=alg.tol, max_iter=alg.max_iter_value)
+GeneralizedPolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, v0::TabularVFunction, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    GeneralizedPolicyIterationAlgorithm(tol, max_iter, dmdp, _copy_tabular_policy(DictPolicy, dmdp, policy0), copy(v0))
+GeneralizedPolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    GeneralizedPolicyIterationAlgorithm(dmdp, initialize_v_function(DictVFunction, dmdp), policy0; tol=tol, max_iter=max_iter)
+GeneralizedPolicyIterationAlgorithm(dmdp::DeterministicMarkovDecisionProcess; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    GeneralizedPolicyIterationAlgorithm(dmdp, initialize_policy(DictPolicy, dmdp); tol=tol, max_iter=max_iter)
 
-#     # Policy improvement: compute greedy policy
-#     policy_new = greedy_policy(alg.PolicyType, v_new, alg.dmdp)
+function Base.iterate(alg::GeneralizedPolicyIterationAlgorithm, state=(0, false))
+    iter, done = state
+    if done || iter >= alg.max_iter
+        return nothing
+    end
 
-#     # Check if policy has changed
-#     policy_stable = all(alg.policy[s] == policy_new[s] for s in alg.states)
+    iter += 1
+    δ = value_update!(alg.dmdp, alg.v, alg.policy)
+    policy_new = greedy_policy(typeof(alg.policy), alg.v, alg.dmdp)
+    policy_stable = all(alg.policy[s] == policy_new[s] for s in get_states(alg.dmdp))
 
-#     # Compute delta (change in value function)
-#     δ = maximum(abs(v_new[s] - alg.v[s]) for s in alg.states)
+    for s in get_states(alg.dmdp)
+        alg.policy[s] = policy_new[s]
+    end
 
-#     # Update stored policy and value function
-#     for s in alg.states
-#         alg.policy[s] = policy_new[s]
-#         alg.v[s] = v_new[s]
-#     end
+    progress = (
+        iteration=iter,
+        delta=δ,
+        policy_stable=policy_stable,
+        converged=policy_stable && δ < alg.tol,
+    )
 
-#     # Check convergence
-#     converged = policy_stable || δ < alg.tol
+    return progress, (iter, progress.converged)
+end
 
-#     if converged
-#         return nothing
-#     end
+function generalized_policy_iteration!(dmdp::DeterministicMarkovDecisionProcess, v0::VFunction, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter)
+    v = _copy_tabular_v_function(DictVFunction, dmdp, v0)
+    policy = _copy_tabular_policy(DictPolicy, dmdp, policy0)
+    iter = 0
+    while iter < max_iter
+        δ = value_update!(dmdp, v, policy)
+        policy_new = greedy_policy(typeof(policy), v, dmdp)
+        iter += 1
+        if all(policy[s] == policy_new[s] for s in get_states(dmdp)) && δ < tol
+            policy = policy_new
+            break
+        end
+        policy = policy_new
+    end
+    return policy, v, iter
+end
 
-#     progress = (
-#         iteration=iter,
-#         delta=δ,
-#         policy_stable=policy_stable,
-#         converged=converged,
-#     )
-
-#     return progress, iter
-# end
-
-# # Convenience functions that maintain backward compatibility
-# function v_by_policy_iteration(VFuncType::Type{<:TabularVFunction}, PolicyType::Type{<:TabularPolicy}, dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter_policy, max_iter_value=_CONFIG.max_iter)
-#     alg = PolicyIterationAlgorithm(VFuncType, PolicyType, dmdp, policy0; tol=tol, max_iter=max_iter, max_iter_value=max_iter_value)
-#     iter = 0
-#     for progress in alg
-#         iter = progress.iteration
-#     end
-#     return alg.policy, alg.v, iter
-# end
+generalized_policy_iteration!(dmdp::DeterministicMarkovDecisionProcess, policy0::Policy; tol=_CONFIG.tol, max_iter=_CONFIG.max_iter) =
+    generalized_policy_iteration!(dmdp, initialize_v_function(DictVFunction, dmdp), policy0; tol=tol, max_iter=max_iter)

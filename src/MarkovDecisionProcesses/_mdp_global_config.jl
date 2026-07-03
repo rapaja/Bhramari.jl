@@ -1,4 +1,4 @@
-export set_config!, reset_config!, get_config
+export CONFIG, set_config!, reset_config!, get_config
 
 
 """
@@ -30,6 +30,7 @@ Base.@kwdef mutable struct Config
 end
 
 const _CONFIG = Config()
+const CONFIG = _CONFIG
 
 """
     get_config() -> Config
